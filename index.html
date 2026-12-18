@@ -65,8 +65,28 @@ button{font:inherit;cursor:pointer}
 .calnav{display:flex;align-items:center;gap:8px;margin:0 0 8px}
 .calnav button{min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:20px;font-weight:600;padding:0 10px}
 .calnav button#cal-today{font-size:14px}
+.calnav button#cal-prev,.calnav button#cal-next{min-width:76px;padding:0;display:flex;align-items:center;justify-content:center}
 .calnav button:disabled{opacity:.4;cursor:default}
-#cal-title{flex:1;text-align:center;font-weight:600;font-size:15px}
+.rentrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.rentrow select,.rentrow input{font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px}
+.rentrow select{flex:1 1 110px;min-width:110px}
+.rentrow .money{flex:1 1 110px;min-width:110px}
+.rentrow .money input{width:100%;padding-left:26px}
+.rentrow button{min-height:44px;padding:0 14px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:600}
+.rentrow button:disabled{opacity:.5;cursor:default}
+.rerr{flex-basis:100%;color:var(--bad);font-size:13px;font-weight:600}
+.calwrap{position:relative}
+.calnav button#cal-title{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:4px;font-size:14px;padding:0 4px;white-space:nowrap}
+.calnav button#cal-title i{font-style:normal;color:var(--mut);font-size:11px}
+.cpick{position:absolute;left:0;right:0;top:100%;margin-top:-2px;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;z-index:6;box-shadow:0 8px 22px rgba(0,0,0,.2)}
+.cpick-yr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.cpick-yr b{font-size:17px}
+.cpick-yr button,.cpick-m button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-weight:600}
+.cpick-yr button{min-width:56px;font-size:20px}
+.cpick-m{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cpick-m button{font-size:15px}
+.cpick-m button.now{border-color:var(--acc)}
+.cpick-m button.cur{background:var(--acc);border-color:var(--acc);color:#fff}
 #cal{touch-action:pan-y}
 [hidden]{display:none!important}
 </style>
@@ -85,7 +105,8 @@ button{font:inherit;cursor:pointer}
 
 <section id="app" hidden>
   <div class="leg"><span><i style="background:var(--rent)"></i>Booked</span><span><i style="background:var(--tent)"></i>Tentative</span><span><i style="background:var(--block)"></i>Owner use</span><span>Check-out day is not shaded</span></div>
-  <div class="calnav"><button type="button" id="cal-prev" aria-label="Previous month">&#8249;</button><span id="cal-title" aria-live="polite"></span><button type="button" id="cal-today">Today</button><button type="button" id="cal-next" aria-label="Next month">&#8250;</button></div>
+  <div class="calwrap"><div class="calnav"><button type="button" id="cal-prev" aria-label="Previous month"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 4 7 12l8 8" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button type="button" id="cal-title" aria-haspopup="true" aria-expanded="false" aria-controls="cal-pick" aria-label="Choose month and year"><span id="cal-title-t" aria-live="polite"></span><i aria-hidden="true">&#9662;</i></button><button type="button" id="cal-today">Today</button><button type="button" id="cal-next" aria-label="Next month"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m9 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <div class="cpick" id="cal-pick" hidden></div></div>
   <div class="cal" id="cal" aria-label="Calendar of the current and next month"></div>
   <button type="button" class="go" id="addbtn">Add Rental</button>
   <form class="form" id="form" hidden autocomplete="off">
@@ -212,6 +233,36 @@ function save(next){
   });
 }
 function label(r){return r.status==="Blocked"?"Owner use":(r.guest||"Renter")}
+function rentBox(r,i){
+  var box=el("div","rentrow"), sel=el("select"), mw=el("div","money"), inp=el("input"), btn=el("button",null,"Save rent"), er=el("div","rerr");
+  var o=el("option",null,"Rent type");o.value="";sel.appendChild(o);
+  RENT_TYPES.forEach(function(x){var q=el("option",null,x);q.value=x;sel.appendChild(q)});
+  sel.value=r.rentType||"";sel.setAttribute("aria-label","Rent type for "+label(r));
+  inp.type="text";inp.setAttribute("inputmode","decimal");inp.maxLength=12;inp.placeholder="Rent";inp.autocomplete="off";
+  inp.value=r.rent||"";inp.setAttribute("aria-label","Rent amount for "+label(r));
+  mw.appendChild(el("b",null,"$"));mw.appendChild(inp);
+  btn.type="button";btn.hidden=true;er.hidden=true;
+  var dirty=function(){btn.hidden=false;er.hidden=true};
+  sel.addEventListener("change",dirty);inp.addEventListener("input",dirty);
+  btn.onclick=function(){
+    if(busy)return;
+    var raw=inp.value.trim(), amt=cleanRent(raw), typ=sel.value;
+    function bad(m){er.textContent=m;er.hidden=false}
+    if(raw&&!amt){bad("Enter the rent as a dollar amount, like 450 or 1,200.50.");return}
+    if(amt&&!typ){bad("Choose how the rent is charged.");return}
+    if(typ&&!amt){bad("Enter the rent amount.");return}
+    btn.disabled=true;
+    var next=rows.slice();next[i]=Object.assign({},rows[i],{rentType:typ,rent:amt});
+    save(next).catch(function(e){
+      btn.disabled=false;
+      if(e.stale)return;
+      if(e.status===401||e.status===403||e.status===404){fail(e);return}
+      busy=false;bad("Couldn't save. Check your connection and try again.");
+    });
+  };
+  box.appendChild(sel);box.appendChild(mw);box.appendChild(btn);box.appendChild(er);
+  return box;
+}
 function rowEl(r,i){
   var w=el("div","row");w.appendChild(el("i","chip"+(r.status==="Blocked"?" b":r.status==="Tentative"?" t":"")));
   var t=el("div");
@@ -219,7 +270,7 @@ function rowEl(r,i){
   var nights=Math.round((Date.parse(r.checkOut)-Date.parse(r.checkIn))/864e5);
   t.appendChild(el("div","s",fmt(r.checkIn)+" to "+fmt(r.checkOut)+" ("+nights+(nights===1?" night":" nights")+")"));
   t.appendChild(el("div","s",(r.status==="Blocked"?"Owner use":r.status)+(r.via?" · "+r.via:"")));
-  var rl=rentLine(r);if(rl)t.appendChild(el("div","s","Rent: "+rl));
+  if(r.status!=="Blocked")t.appendChild(rentBox(r,i));
   if(r.notes)t.appendChild(el("div","s",r.notes));
   w.appendChild(t);
   var a=el("div","acts"),e=el("button",null,"Edit"),d=el("button",sure===i?"sure":null,sure===i?"Tap again to delete":"Delete");
@@ -265,10 +316,38 @@ function renderCal(){
   c.textContent="";
   c.appendChild(monthEl(a.getFullYear(),a.getMonth()));c.appendChild(monthEl(z.getFullYear(),z.getMonth()));
   var f=function(d,y){return d.toLocaleDateString("en-US",y?{month:"short",year:"numeric"}:{month:"short"})};
-  $("cal-title").textContent=a.getFullYear()===z.getFullYear()?f(a)+" – "+f(z,1):f(a,1)+" – "+f(z,1);
+  $("cal-title-t").textContent=a.getFullYear()===z.getFullYear()?f(a)+" – "+f(z,1):f(a,1)+" – "+f(z,1);
   $("cal-today").disabled=calOff===0;
 }
-function calMove(d){calOff=d===0?0:calOff+d;renderCal()}
+var MONTHS=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"], pickYear=0;
+function pickClose(){$("cal-pick").hidden=true;$("cal-title").setAttribute("aria-expanded","false")}
+function pickPaint(){
+  var P=$("cal-pick"),n=new Date(),a=new Date(n.getFullYear(),n.getMonth()+calOff,1);
+  P.textContent="";
+  var yr=el("div","cpick-yr"),pv=el("button",null,"‹"),nx=el("button",null,"›");
+  pv.type="button";nx.type="button";pv.setAttribute("aria-label","Previous year");nx.setAttribute("aria-label","Next year");
+  pv.onclick=function(){if(pickYear>n.getFullYear()-10){pickYear--;pickPaint()}};
+  nx.onclick=function(){if(pickYear<n.getFullYear()+10){pickYear++;pickPaint()}};
+  yr.appendChild(pv);yr.appendChild(el("b",null,String(pickYear)));yr.appendChild(nx);P.appendChild(yr);
+  var g=el("div","cpick-m");
+  MONTHS.forEach(function(name,m){
+    var b=el("button",(pickYear===a.getFullYear()&&m===a.getMonth()?"cur":"")+(pickYear===n.getFullYear()&&m===n.getMonth()?" now":""),name);
+    b.type="button";b.setAttribute("aria-label",new Date(pickYear,m,1).toLocaleDateString("en-US",{month:"long",year:"numeric"}));
+    b.onclick=function(){calOff=(pickYear-n.getFullYear())*12+(m-n.getMonth());pickClose();renderCal()};
+    g.appendChild(b);
+  });
+  P.appendChild(g);
+}
+$("cal-title").onclick=function(e){
+  e.stopPropagation();
+  if(!$("cal-pick").hidden){pickClose();return}
+  var n=new Date();pickYear=new Date(n.getFullYear(),n.getMonth()+calOff,1).getFullYear();
+  pickPaint();$("cal-pick").hidden=false;this.setAttribute("aria-expanded","true");
+};
+$("cal-pick").addEventListener("click",function(e){e.stopPropagation()});
+document.addEventListener("click",function(e){if(!$("cal-pick").hidden&&!e.target.closest(".calwrap"))pickClose()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!$("cal-pick").hidden){pickClose();$("cal-title").focus()}});
+function calMove(d){pickClose();calOff=d===0?0:calOff+d;renderCal()}
 $("cal-prev").onclick=function(){calMove(-1)};
 $("cal-next").onclick=function(){calMove(1)};
 $("cal-today").onclick=function(){calMove(0)};

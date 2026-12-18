@@ -53,6 +53,12 @@ button{font:inherit;cursor:pointer}
 .d.today{outline:2px solid var(--acc);outline-offset:-2px;font-weight:700}
 .leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:0 0 8px}
 .leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.combo{position:relative}
+.form .combo input{padding-right:44px}
+.caret{position:absolute;top:1px;bottom:1px;right:1px;width:42px;border:0;border-radius:0 8px 8px 0;background:none;color:var(--mut);font-size:15px}
+.opts{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;z-index:5;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.opts button{display:block;width:100%;min-height:44px;padding:10px 12px;text-align:left;background:none;border:0;color:var(--fg);font-size:16px}
+.opts button:hover,.opts button:focus{background:var(--card)}
 [hidden]{display:none!important}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -80,7 +86,7 @@ button{font:inherit;cursor:pointer}
       <div><label for="f-out">Check-out</label><input id="f-out" type="date"></div>
     </div>
     <div class="two" id="f-rent-w">
-      <div><label for="f-via">Booked via</label><input id="f-via" type="text" maxlength="40" placeholder="Airbnb, VRBO, direct"></div>
+      <div><label for="f-via">Booked via</label><div class="combo"><input id="f-via" type="text" maxlength="40" placeholder="Pick or type" autocomplete="off"><button type="button" class="caret" id="f-via-btn" aria-label="Choose how it was booked" aria-haspopup="true" aria-expanded="false" aria-controls="f-via-list">&#9662;</button><div class="opts" id="f-via-list" hidden><button type="button" data-v="Airbnb">Airbnb</button><button type="button" data-v="VRBO">VRBO</button><button type="button" data-v="Direct">Direct</button></div></div></div>
       <div><label for="f-status">Status</label><select id="f-status"><option>Booked</option><option>Tentative</option></select></div>
     </div>
     <div><label for="f-notes">Notes</label><textarea id="f-notes" maxlength="400"></textarea></div>
@@ -238,7 +244,7 @@ function paint(){
 }
 function typeUi(){var own=$("f-type").value==="o";$("f-guest-w").hidden=own;$("f-rent-w").hidden=own}
 function openForm(i){
-  sure=-1;editing=i;var r=i>=0?rows[i]:null;
+  viaClose();sure=-1;editing=i;var r=i>=0?rows[i]:null;
   $("f-type").value=r&&r.status==="Blocked"?"o":"r";
   $("f-guest").value=r&&r.status!=="Blocked"?r.guest:"";$("f-in").value=r?r.checkIn:"";$("f-out").value=r?r.checkOut:"";
   $("f-via").value=r?r.via:"";$("f-status").value=r&&r.status==="Tentative"?"Tentative":"Booked";$("f-notes").value=r?r.notes:"";
@@ -248,7 +254,12 @@ function openForm(i){
   try{$("form").scrollIntoView({block:"nearest"})}catch(e){}
   paint();
 }
-function closeForm(){editing=-1;$("form").reset();typeUi();$("form").hidden=true;$("addbtn").hidden=false;$("f-err").hidden=true;$("f-warn").hidden=true;$("f-save").disabled=false}
+function viaClose(){$("f-via-list").hidden=true;$("f-via-btn").setAttribute("aria-expanded","false")}
+$("f-via-btn").onclick=function(e){e.stopPropagation();var o=$("f-via-list").hidden;$("f-via-list").hidden=!o;this.setAttribute("aria-expanded",o?"true":"false")};
+$("f-via-list").addEventListener("click",function(e){var b=e.target.closest("button[data-v]");if(b){$("f-via").value=b.getAttribute("data-v");viaClose()}});
+document.addEventListener("click",function(e){if(!$("f-via-list").hidden&&!e.target.closest(".combo"))viaClose()});
+document.addEventListener("keydown",function(e){if(e.key==="Escape"&&!$("f-via-list").hidden){viaClose();$("f-via-btn").focus()}});
+function closeForm(){viaClose();editing=-1;$("form").reset();typeUi();$("form").hidden=true;$("addbtn").hidden=false;$("f-err").hidden=true;$("f-warn").hidden=true;$("f-save").disabled=false}
 function overlapNote(){
   var a=$("f-in").value,b=$("f-out").value,w=$("f-warn");
   if(!a||!b||b<=a){w.hidden=true;return}

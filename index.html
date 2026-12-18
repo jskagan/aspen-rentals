@@ -62,6 +62,12 @@ button{font:inherit;cursor:pointer}
 .money{position:relative}
 .money b{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:400;pointer-events:none}
 .form .money input{padding-left:26px}
+.calnav{display:flex;align-items:center;gap:8px;margin:0 0 8px}
+.calnav button{min-width:44px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:20px;font-weight:600;padding:0 10px}
+.calnav button#cal-today{font-size:14px}
+.calnav button:disabled{opacity:.4;cursor:default}
+#cal-title{flex:1;text-align:center;font-weight:600;font-size:15px}
+#cal{touch-action:pan-y}
 [hidden]{display:none!important}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -79,6 +85,7 @@ button{font:inherit;cursor:pointer}
 
 <section id="app" hidden>
   <div class="leg"><span><i style="background:var(--rent)"></i>Booked</span><span><i style="background:var(--tent)"></i>Tentative</span><span><i style="background:var(--block)"></i>Owner use</span><span>Check-out day is not shaded</span></div>
+  <div class="calnav"><button type="button" id="cal-prev" aria-label="Previous month">&#8249;</button><span id="cal-title" aria-live="polite"></span><button type="button" id="cal-today">Today</button><button type="button" id="cal-next" aria-label="Next month">&#8250;</button></div>
   <div class="cal" id="cal" aria-label="Calendar of the current and next month"></div>
   <button type="button" class="go" id="addbtn">Add Rental</button>
   <form class="form" id="form" hidden autocomplete="off">
@@ -252,10 +259,27 @@ function monthEl(y,m){
   box.appendChild(g);
   return box;
 }
+var calOff=0;
 function renderCal(){
-  var c=$("cal"),n=new Date();c.textContent="";
-  for(var k=0;k<2;k++){var d=new Date(n.getFullYear(),n.getMonth()+k,1);c.appendChild(monthEl(d.getFullYear(),d.getMonth()))}
+  var c=$("cal"),n=new Date(),a=new Date(n.getFullYear(),n.getMonth()+calOff,1),z=new Date(n.getFullYear(),n.getMonth()+calOff+1,1);
+  c.textContent="";
+  c.appendChild(monthEl(a.getFullYear(),a.getMonth()));c.appendChild(monthEl(z.getFullYear(),z.getMonth()));
+  var f=function(d,y){return d.toLocaleDateString("en-US",y?{month:"short",year:"numeric"}:{month:"short"})};
+  $("cal-title").textContent=a.getFullYear()===z.getFullYear()?f(a)+" – "+f(z,1):f(a,1)+" – "+f(z,1);
+  $("cal-today").disabled=calOff===0;
 }
+function calMove(d){calOff=d===0?0:calOff+d;renderCal()}
+$("cal-prev").onclick=function(){calMove(-1)};
+$("cal-next").onclick=function(){calMove(1)};
+$("cal-today").onclick=function(){calMove(0)};
+(function(){
+  var sx=0,sy=0;
+  $("cal").addEventListener("touchstart",function(e){var t=e.changedTouches[0];sx=t.clientX;sy=t.clientY},{passive:true});
+  $("cal").addEventListener("touchend",function(e){
+    var t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;
+    if(Math.abs(dx)>50&&Math.abs(dy)<40)calMove(dx<0?1:-1);
+  },{passive:true});
+})();
 function paint(){
   renderCal();
   var L=$("lists");L.textContent="";

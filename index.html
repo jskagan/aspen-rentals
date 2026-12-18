@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Aspen Rentals</title>
+<style>
+:root{--bg:#fff;--fg:#1c2330;--mut:#667085;--line:#e3e6ec;--card:#f5f6f9;--acc:#2456d6;--bad:#b3261e;
+--rent:#74c47a;--block:#cfd2d9;--tent:#f6d860}
+@media(prefers-color-scheme:dark){:root{--bg:#14171d;--fg:#e8ebf1;--mut:#9aa3b2;--line:#2b303a;--card:#1d2129;--acc:#7aa2ff;--bad:#ff9c93;
+--rent:#3f8f47;--block:#4a4f5a;--tent:#9c7f14}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:14px 14px 40px}
+main{max-width:560px;margin:0 auto}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+h1{font-size:22px;margin:4px 0 2px}
+.sub{color:var(--mut);font-size:14px;margin:0 0 12px}
+h2{font-size:16px;margin:18px 0 8px}
+button{font:inherit;cursor:pointer}
+.link{background:none;border:0;color:var(--acc);font-size:14px;padding:6px 0}
+.go{width:100%;padding:12px 14px;border-radius:10px;border:0;background:var(--acc);color:#fff;font-weight:600}
+.go:disabled{opacity:.5;cursor:default}
+.msg{padding:12px;border-radius:12px;background:var(--card);margin:8px 0;font-size:15px}
+.form{margin:10px 0 0;padding:12px;border-radius:12px;background:var(--card);display:grid;gap:10px}
+.form label{font-size:13px;color:var(--mut);display:block;margin-bottom:3px}
+.form input,.form select,.form textarea{width:100%;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px;min-height:44px}
+.form textarea{min-height:70px;resize:vertical}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btns button,.acts button{padding:10px 8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-weight:600}
+.btns button.go{border:0;background:var(--acc);color:#fff}
+.err{color:var(--bad);font-size:14px;font-weight:600}
+.warn{font-size:14px;color:var(--mut)}
+.row{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.chip{width:12px;height:12px;border-radius:4px;margin-top:6px;background:var(--rent)}
+.chip.b{background:var(--block)}.chip.t{background:var(--tent)}
+.w{font-weight:600;overflow-wrap:anywhere}.s{color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.acts{grid-column:2;display:flex;gap:8px;margin-top:6px}
+.acts button{padding:8px 14px;font-size:14px}
+.acts button.sure{background:var(--bad);border-color:var(--bad);color:#fff}
+.upd{color:var(--mut);font-size:12px;margin-top:14px}
+[hidden]{display:none!important}
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<main>
+<header><h1>Aspen Rentals</h1><button type="button" class="link" id="signout" hidden>Sign out</button></header>
+<p class="sub">Shadow Mountain #2</p>
+
+<section id="gate">
+  <div class="msg">Sign in with your Google account to view and update the Aspen rental schedule.</div>
+  <button type="button" class="go" id="signin">Sign in with Google</button>
+</section>
+<div id="status" role="status"></div>
+
+<section id="app" hidden>
+  <button type="button" class="go" id="addbtn">Add Rental</button>
+  <form class="form" id="form" hidden autocomplete="off">
+    <div><label for="f-type">Type</label><select id="f-type"><option value="r">Renter</option><option value="o">Owner use</option></select></div>
+    <div id="f-guest-w"><label for="f-guest">Guest name</label><input id="f-guest" type="text" maxlength="80"></div>
+    <div class="two">
+      <div><label for="f-in">Check-in</label><input id="f-in" type="date"></div>
+      <div><label for="f-out">Check-out</label><input id="f-out" type="date"></div>
+    </div>
+    <div class="two" id="f-rent-w">
+      <div><label for="f-via">Booked via</label><input id="f-via" type="text" maxlength="40" placeholder="Airbnb, VRBO, direct"></div>
+      <div><label for="f-status">Status</label><select id="f-status"><option>Booked</option><option>Tentative</option></select></div>
+    </div>
+    <div><label for="f-notes">Notes</label><textarea id="f-notes" maxlength="400"></textarea></div>
+    <div class="warn" id="f-warn" hidden></div>
+    <div class="err" id="f-err" role="alert" hidden></div>
+    <div class="btns"><button type="submit" class="go" id="f-save">Save</button><button type="button" id="f-cancel">Cancel</button></div>
+  </form>
+  <div id="lists" aria-live="polite"></div>
+  <div class="upd" id="upd"></div>
+</section>
+</main>
+<script>
+/* Aspen Rentals: a standalone page (GitHub Pages) for the Aspen property's agent to add, edit and delete rentals.
+   Login is Google sign-in. The rentals live in one Google Sheet, "Aspen Rental Schedule" (SHEET_ID), first tab:
+   row 1 = headers (Guest, Check-in, Check-out, Booked via, Status, Notes); one rental per row from row 2.
+   Dates are written as YYYY-MM-DD text. Owner use is Guest "Owner block" with Status "Blocked".
+   Only Google accounts the sheet is shared with (as Editor) can read or change it; this page stores nothing itself.
+   Jon's Rental Calendar reads the same sheet. */
+(function(){
+'use strict';
+var CLIENT_ID="199114602407-31geakspltrct7pu85vm9kofu3c9rfaq.apps.googleusercontent.com";
+var SHEET_ID="1l_eAqLzzqrfi9NrE9xHew6WNa7SzngtXkliQ7q7neyA";
+var SCOPE="https://www.googleapis.com/auth/spreadsheets";
+var API="https://sheets.googleapis.com/v4/spreadsheets/"+SHEET_ID+"/values/";
+var MAXROW=500;
+var $=function(i){return document.getElementById(i)};
+var token=null, tokenClient=null, rows=[], snap="", busy=false, sure=-1, editing=-1;
+
+function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+function note(t){var s=$("status");s.textContent="";if(t)s.appendChild(el("div","msg",t))}
+function pad(n){return String(n).padStart(2,"0")}
+function isoOf(v){
+  var s=String(v==null?"":v).trim();
+  if(/^\d{4}-\d{2}-\d{2}$/.test(s))return isNaN(Date.parse(s+"T00:00:00Z"))?"":s;
+  if(/^\d+(\.\d+)?$/.test(s)){var d=new Date((Math.floor(+s)-25569)*864e5);return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate())}
+  var t=new Date(s);return isNaN(t)?"":t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());
+}
+function fmt(d){return new Date(d+"T00:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}
+function today(){var n=new Date();return n.getFullYear()+"-"+pad(n.getMonth()+1)+"-"+pad(n.getDate())}
+function clean(s,n){return String(s==null?"":s).replace(/\s+/g," ").trim().slice(0,n)}
+function parse(values){
+  var out=[];
+  (values||[]).forEach(function(r){
+    if(!r||!r.length||!r.join("").trim())return;
+    var a=isoOf(r[1]),b=isoOf(r[2]);
+    if(!a||!b)return;
+    var st=String(r[4]||"");
+    out.push({guest:clean(r[0],80),checkIn:a,checkOut:b,via:clean(r[3],40),
+      status:/block/i.test(st)?"Blocked":/tent/i.test(st)?"Tentative":"Booked",notes:clean(r[5],400)});
+  });
+  out.sort(function(x,y){return x.checkIn<y.checkIn?-1:x.checkIn>y.checkIn?1:0});
+  return out;
+}
+/* Written with valueInputOption=RAW, so text typed by a person is stored as plain text and never becomes a formula. */
+function toValues(list){return list.map(function(r){return [r.guest,r.checkIn,r.checkOut,r.via,r.status,r.notes]})}
+
+function call(method,path,body){
+  return fetch(API+path,{method:method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})
+    .then(function(res){
+      if(res.ok)return res.json();
+      var e=new Error("http "+res.status);e.status=res.status;throw e;
+    });
+}
+function fail(e){
+  busy=false;
+  if(e&&e.status===401){token=null;try{sessionStorage.removeItem("aspen-token")}catch(x){}showGate("Your sign-in expired. Sign in again.");return}
+  if(e&&(e.status===403||e.status===404)){note("This Google account doesn't have access to the Aspen rental schedule. Ask Jon to share it with the account you signed in with, then reload this page.");return}
+  note("Couldn't reach the schedule. Check your connection and try again.");
+}
+function load(){
+  note("Loading rentals…");
+  return call("GET","A2:F"+MAXROW).then(function(j){
+    rows=parse(j.values);snap=JSON.stringify(rows);note("");paint();
+    $("upd").textContent="Updated "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  });
+}
+/* Save: read the sheet again first. If someone else changed it since this page loaded it, show the new list and ask for the
+   change again, so nobody's edit is overwritten. Otherwise write every row and clear whatever is left below. */
+function save(next){
+  busy=true;
+  return call("GET","A2:F"+MAXROW).then(function(j){
+    var fresh=parse(j.values);
+    if(JSON.stringify(fresh)!==snap){
+      rows=fresh;snap=JSON.stringify(rows);busy=false;closeForm();paint();
+      note("The schedule was changed by someone else a moment ago. It has been refreshed here; please make your change again.");
+      var e=new Error("stale");e.stale=true;throw e;
+    }
+    next.sort(function(x,y){return x.checkIn<y.checkIn?-1:x.checkIn>y.checkIn?1:0});
+    var p=next.length?call("PUT","A2:F"+(next.length+1)+"?valueInputOption=RAW",{values:toValues(next)}):Promise.resolve();
+    return p.then(function(){return call("POST","A"+(next.length+2)+":F"+MAXROW+":clear",{})}).then(function(){
+      rows=next;snap=JSON.stringify(rows);busy=false;note("");paint();
+    });
+  });
+}
+function label(r){return r.status==="Blocked"?"Owner use":(r.guest||"Renter")}
+function rowEl(r,i){
+  var w=el("div","row");w.appendChild(el("i","chip"+(r.status==="Blocked"?" b":r.status==="Tentative"?" t":"")));
+  var t=el("div");
+  t.appendChild(el("div","w",label(r)));
+  var nights=Math.round((Date.parse(r.checkOut)-Date.parse(r.checkIn))/864e5);
+  t.appendChild(el("div","s",fmt(r.checkIn)+" to "+fmt(r.checkOut)+" ("+nights+(nights===1?" night":" nights")+")"));
+  t.appendChild(el("div","s",(r.status==="Blocked"?"Owner use":r.status)+(r.via?" · "+r.via:"")));
+  if(r.notes)t.appendChild(el("div","s",r.notes));
+  w.appendChild(t);
+  var a=el("div","acts"),e=el("button",null,"Edit"),d=el("button",sure===i?"sure":null,sure===i?"Tap again to delete":"Delete");
+  e.type="button";d.type="button";
+  e.onclick=function(){if(!busy)openForm(i)};
+  d.onclick=function(){
+    if(busy)return;
+    if(sure!==i){sure=i;paint();return}
+    sure=-1;
+    save(rows.filter(function(x,k){return k!==i})).catch(function(err){if(!err.stale)fail(err)});
+  };
+  a.appendChild(e);a.appendChild(d);w.appendChild(a);
+  return w;
+}
+function paint(){
+  var L=$("lists");L.textContent="";
+  var t=today(), up=[], past=[];
+  rows.forEach(function(r,i){(r.checkOut>=t?up:past).push([r,i])});
+  L.appendChild(el("h2",null,"Current and upcoming"));
+  if(!up.length)L.appendChild(el("div","s","No rentals yet. Tap Add Rental to enter one."));
+  up.forEach(function(x){L.appendChild(rowEl(x[0],x[1]))});
+  if(past.length){L.appendChild(el("h2",null,"Past"));past.reverse().forEach(function(x){L.appendChild(rowEl(x[0],x[1]))})}
+}
+function typeUi(){var own=$("f-type").value==="o";$("f-guest-w").hidden=own;$("f-rent-w").hidden=own}
+function openForm(i){
+  sure=-1;editing=i;var r=i>=0?rows[i]:null;
+  $("f-type").value=r&&r.status==="Blocked"?"o":"r";
+  $("f-guest").value=r&&r.status!=="Blocked"?r.guest:"";$("f-in").value=r?r.checkIn:"";$("f-out").value=r?r.checkOut:"";
+  $("f-via").value=r?r.via:"";$("f-status").value=r&&r.status==="Tentative"?"Tentative":"Booked";$("f-notes").value=r?r.notes:"";
+  $("f-err").hidden=true;$("f-warn").hidden=true;typeUi();
+  $("f-save").textContent=r?"Save Changes":"Save";
+  $("form").hidden=false;$("addbtn").hidden=true;note("");
+  try{$("form").scrollIntoView({block:"nearest"})}catch(e){}
+  paint();
+}
+function closeForm(){editing=-1;$("form").reset();typeUi();$("form").hidden=true;$("addbtn").hidden=false;$("f-err").hidden=true;$("f-warn").hidden=true;$("f-save").disabled=false}
+function overlapNote(){
+  var a=$("f-in").value,b=$("f-out").value,w=$("f-warn");
+  if(!a||!b||b<=a){w.hidden=true;return}
+  var hit=rows.filter(function(r,k){return k!==editing&&r.checkIn<b&&a<r.checkOut})[0];
+  w.hidden=!hit;
+  if(hit)w.textContent="Heads up: these dates overlap "+label(hit)+", "+fmt(hit.checkIn)+" to "+fmt(hit.checkOut)+". You can still save.";
+}
+function err(t){var e=$("f-err");e.textContent=t;e.hidden=false}
+$("addbtn").onclick=function(){openForm(-1)};
+$("f-cancel").onclick=closeForm;
+$("f-type").addEventListener("change",typeUi);
+$("f-in").addEventListener("change",overlapNote);$("f-out").addEventListener("change",overlapNote);
+$("form").addEventListener("submit",function(ev){
+  ev.preventDefault();
+  if(busy)return;
+  var own=$("f-type").value==="o", guest=clean($("f-guest").value,80), a=$("f-in").value, b=$("f-out").value;
+  if(!own&&!guest){err("Enter the guest's name.");return}
+  if(!isoOf(a)||!isoOf(b)){err("Choose the check-in and check-out dates.");return}
+  if(b<=a){err("Check-out has to be after check-in.");return}
+  var r={guest:own?"Owner block":guest,checkIn:a,checkOut:b,via:own?"":clean($("f-via").value,40),
+         status:own?"Blocked":($("f-status").value==="Tentative"?"Tentative":"Booked"),notes:clean($("f-notes").value,400)};
+  var next=rows.slice();
+  if(editing>=0)next[editing]=r;else next.push(r);
+  $("f-save").disabled=true;$("f-err").hidden=true;
+  save(next).then(closeForm,function(e){
+    $("f-save").disabled=false;
+    if(e.stale)return;
+    if(e.status===401||e.status===403||e.status===404){fail(e);return}
+    busy=false;err("Couldn't save. Check your connection and try again.");
+  });
+});
+
+/* ---------- Google sign-in ---------- */
+function showGate(msg){$("gate").hidden=false;$("app").hidden=true;$("signout").hidden=true;note(msg||"")}
+function showApp(){$("gate").hidden=true;$("app").hidden=false;$("signout").hidden=false;load().catch(fail)}
+function gotToken(resp){
+  if(!resp||resp.error||!resp.access_token){note("Sign-in didn't finish. Try again.");return}
+  token=resp.access_token;
+  try{sessionStorage.setItem("aspen-token",JSON.stringify({t:token,exp:Date.now()+((+resp.expires_in||3600)-120)*1000}))}catch(e){}
+  showApp();
+}
+$("signin").onclick=function(){
+  if(!window.google||!google.accounts||!google.accounts.oauth2){note("Google sign-in is still loading. Try again in a few seconds.");return}
+  if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:gotToken,
+    error_callback:function(){note("Sign-in was closed before it finished. Try again.")}});
+  note("");tokenClient.requestAccessToken();
+};
+$("signout").onclick=function(){
+  try{sessionStorage.removeItem("aspen-token")}catch(e){}
+  try{if(token&&window.google)google.accounts.oauth2.revoke(token,function(){})}catch(e){}
+  token=null;rows=[];$("lists").textContent="";closeForm();showGate("You are signed out.");
+};
+try{
+  var saved=JSON.parse(sessionStorage.getItem("aspen-token")||"null");
+  if(saved&&saved.t&&saved.exp>Date.now()){token=saved.t;showApp()}
+}catch(e){}
+})();
+</script>
+</body>
+</html>

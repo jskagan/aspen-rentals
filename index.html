@@ -59,6 +59,9 @@ button{font:inherit;cursor:pointer}
 .opts{position:absolute;left:0;right:0;top:100%;margin-top:4px;background:var(--bg);border:1px solid var(--line);border-radius:8px;z-index:5;overflow:hidden;box-shadow:0 6px 18px rgba(0,0,0,.18)}
 .opts button{display:block;width:100%;min-height:44px;padding:10px 12px;text-align:left;background:none;border:0;color:var(--fg);font-size:16px}
 .opts button:hover,.opts button:focus{background:var(--card)}
+.money{position:relative}
+.money b{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:400;pointer-events:none}
+.form .money input{padding-left:26px}
 [hidden]{display:none!important}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -89,6 +92,10 @@ button{font:inherit;cursor:pointer}
       <div><label for="f-via">Booked via</label><div class="combo"><input id="f-via" type="text" maxlength="40" placeholder="Pick or type" autocomplete="off"><button type="button" class="caret" id="f-via-btn" aria-label="Choose how it was booked" aria-haspopup="true" aria-expanded="false" aria-controls="f-via-list">&#9662;</button><div class="opts" id="f-via-list" hidden><button type="button" data-v="Airbnb">Airbnb</button><button type="button" data-v="VRBO">VRBO</button><button type="button" data-v="Direct">Direct</button></div></div></div>
       <div><label for="f-status">Status</label><select id="f-status"><option>Booked</option><option>Tentative</option></select></div>
     </div>
+    <div class="two" id="f-rate-w">
+      <div><label for="f-rtype">Rent type</label><select id="f-rtype"><option value="">Select…</option><option>Nightly</option><option>Weekly</option><option>Monthly</option><option>Fixed</option></select></div>
+      <div><label for="f-rent">Rent</label><div class="money"><b>$</b><input id="f-rent" type="text" inputmode="decimal" maxlength="12" placeholder="0.00" autocomplete="off"></div></div>
+    </div>
     <div><label for="f-notes">Notes</label><textarea id="f-notes" maxlength="400"></textarea></div>
     <div class="warn" id="f-warn" hidden></div>
     <div class="err" id="f-err" role="alert" hidden></div>
@@ -101,7 +108,8 @@ button{font:inherit;cursor:pointer}
 <script>
 /* Aspen Rentals: a standalone page (GitHub Pages) for the Aspen property's agent to add, edit and delete rentals.
    Login is Google sign-in. The rentals live in one Google Sheet, "Aspen Rental Schedule" (SHEET_ID), first tab:
-   row 1 = headers (Guest, Check-in, Check-out, Booked via, Status, Notes); one rental per row from row 2.
+   row 1 = headers (Guest, Check-in, Check-out, Booked via, Status, Notes, Rent type, Rent); one rental per row from row 2.
+   Rent type is Nightly, Weekly, Monthly or Fixed; Rent is a number of dollars (blank for owner use).
    Dates are written as YYYY-MM-DD text. Owner use is Guest "Owner block" with Status "Blocked".
    Only Google accounts the sheet is shared with (as Editor) can read or change it; this page stores nothing itself.
    Jon's Rental Calendar reads the same sheet. */
@@ -127,6 +135,20 @@ function isoOf(v){
 function fmt(d){return new Date(d+"T00:00:00Z").toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}
 function today(){var n=new Date();return n.getFullYear()+"-"+pad(n.getMonth()+1)+"-"+pad(n.getDate())}
 function clean(s,n){return String(s==null?"":s).replace(/\s+/g," ").trim().slice(0,n)}
+var RENT_TYPES=["Nightly","Weekly","Monthly","Fixed"];
+function cap(s){return s.charAt(0).toUpperCase()+s.slice(1).toLowerCase()}
+function cleanRent(v){
+  var s=String(v==null?"":v).replace(/[$,\s]/g,"");
+  if(!/^\d+(\.\d{1,2})?$/.test(s))return "";
+  var n=Math.round(parseFloat(s)*100)/100;
+  return n<=1e7?String(n):"";
+}
+function money(s){var n=+s;return "$"+n.toLocaleString("en-US",{minimumFractionDigits:n%1?2:0,maximumFractionDigits:2})}
+function rentLine(r){
+  if(r.status==="Blocked"||!r.rent)return "";
+  var per={Nightly:" per night",Weekly:" per week",Monthly:" per month",Fixed:" fixed"}[r.rentType]||"";
+  return money(r.rent)+per;
+}
 function parse(values){
   var out=[];
   (values||[]).forEach(function(r){
@@ -135,13 +157,14 @@ function parse(values){
     if(!a||!b)return;
     var st=String(r[4]||"");
     out.push({guest:clean(r[0],80),checkIn:a,checkOut:b,via:clean(r[3],40),
-      status:/block/i.test(st)?"Blocked":/tent/i.test(st)?"Tentative":"Booked",notes:clean(r[5],400)});
+      status:/block/i.test(st)?"Blocked":/tent/i.test(st)?"Tentative":"Booked",notes:clean(r[5],400),
+      rentType:/^(Nightly|Weekly|Monthly|Fixed)$/i.test(String(r[6]||"").trim())?cap(String(r[6]).trim()):"",rent:cleanRent(r[7])});
   });
   out.sort(function(x,y){return x.checkIn<y.checkIn?-1:x.checkIn>y.checkIn?1:0});
   return out;
 }
 /* Written with valueInputOption=RAW, so text typed by a person is stored as plain text and never becomes a formula. */
-function toValues(list){return list.map(function(r){return [r.guest,r.checkIn,r.checkOut,r.via,r.status,r.notes]})}
+function toValues(list){return list.map(function(r){return [r.guest,r.checkIn,r.checkOut,r.via,r.status,r.notes,r.rentType,r.rent===""?"":Number(r.rent)]})}
 
 function call(method,path,body){
   return fetch(API+path,{method:method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined})
@@ -158,7 +181,7 @@ function fail(e){
 }
 function load(){
   note("Loading rentals…");
-  return call("GET","A2:F"+MAXROW).then(function(j){
+  return call("GET","A2:H"+MAXROW).then(function(j){
     rows=parse(j.values);snap=JSON.stringify(rows);note("");paint();
     $("upd").textContent="Updated "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
   });
@@ -167,7 +190,7 @@ function load(){
    change again, so nobody's edit is overwritten. Otherwise write every row and clear whatever is left below. */
 function save(next){
   busy=true;
-  return call("GET","A2:F"+MAXROW).then(function(j){
+  return call("GET","A2:H"+MAXROW).then(function(j){
     var fresh=parse(j.values);
     if(JSON.stringify(fresh)!==snap){
       rows=fresh;snap=JSON.stringify(rows);busy=false;closeForm();paint();
@@ -175,8 +198,8 @@ function save(next){
       var e=new Error("stale");e.stale=true;throw e;
     }
     next.sort(function(x,y){return x.checkIn<y.checkIn?-1:x.checkIn>y.checkIn?1:0});
-    var p=next.length?call("PUT","A2:F"+(next.length+1)+"?valueInputOption=RAW",{values:toValues(next)}):Promise.resolve();
-    return p.then(function(){return call("POST","A"+(next.length+2)+":F"+MAXROW+":clear",{})}).then(function(){
+    var p=next.length?call("PUT","A2:H"+(next.length+1)+"?valueInputOption=RAW",{values:toValues(next)}):Promise.resolve();
+    return p.then(function(){return call("POST","A"+(next.length+2)+":H"+MAXROW+":clear",{})}).then(function(){
       rows=next;snap=JSON.stringify(rows);busy=false;note("");paint();
     });
   });
@@ -189,6 +212,7 @@ function rowEl(r,i){
   var nights=Math.round((Date.parse(r.checkOut)-Date.parse(r.checkIn))/864e5);
   t.appendChild(el("div","s",fmt(r.checkIn)+" to "+fmt(r.checkOut)+" ("+nights+(nights===1?" night":" nights")+")"));
   t.appendChild(el("div","s",(r.status==="Blocked"?"Owner use":r.status)+(r.via?" · "+r.via:"")));
+  var rl=rentLine(r);if(rl)t.appendChild(el("div","s","Rent: "+rl));
   if(r.notes)t.appendChild(el("div","s",r.notes));
   w.appendChild(t);
   var a=el("div","acts"),e=el("button",null,"Edit"),d=el("button",sure===i?"sure":null,sure===i?"Tap again to delete":"Delete");
@@ -242,12 +266,13 @@ function paint(){
   up.forEach(function(x){L.appendChild(rowEl(x[0],x[1]))});
   if(past.length){L.appendChild(el("h2",null,"Past"));past.reverse().forEach(function(x){L.appendChild(rowEl(x[0],x[1]))})}
 }
-function typeUi(){var own=$("f-type").value==="o";$("f-guest-w").hidden=own;$("f-rent-w").hidden=own}
+function typeUi(){var own=$("f-type").value==="o";$("f-guest-w").hidden=own;$("f-rent-w").hidden=own;$("f-rate-w").hidden=own}
 function openForm(i){
   viaClose();sure=-1;editing=i;var r=i>=0?rows[i]:null;
   $("f-type").value=r&&r.status==="Blocked"?"o":"r";
   $("f-guest").value=r&&r.status!=="Blocked"?r.guest:"";$("f-in").value=r?r.checkIn:"";$("f-out").value=r?r.checkOut:"";
   $("f-via").value=r?r.via:"";$("f-status").value=r&&r.status==="Tentative"?"Tentative":"Booked";$("f-notes").value=r?r.notes:"";
+  $("f-rtype").value=r&&r.status!=="Blocked"?r.rentType:"";$("f-rent").value=r&&r.status!=="Blocked"?r.rent:"";
   $("f-err").hidden=true;$("f-warn").hidden=true;typeUi();
   $("f-save").textContent=r?"Save Changes":"Save";
   $("form").hidden=false;$("addbtn").hidden=true;note("");
@@ -279,8 +304,12 @@ $("form").addEventListener("submit",function(ev){
   if(!own&&!guest){err("Enter the guest's name.");return}
   if(!isoOf(a)||!isoOf(b)){err("Choose the check-in and check-out dates.");return}
   if(b<=a){err("Check-out has to be after check-in.");return}
+  var rtype=own?"":$("f-rtype").value, rawRent=own?"":$("f-rent").value.trim(), rent=own?"":cleanRent(rawRent);
+  if(rawRent&&!rent){err("Enter the rent as a dollar amount, like 450 or 1,200.50.");return}
+  if(rent&&!rtype){err("Choose how the rent is charged: nightly, weekly, monthly or fixed.");return}
+  if(rtype&&!rent){err("Enter the rent amount.");return}
   var r={guest:own?"Owner block":guest,checkIn:a,checkOut:b,via:own?"":clean($("f-via").value,40),
-         status:own?"Blocked":($("f-status").value==="Tentative"?"Tentative":"Booked"),notes:clean($("f-notes").value,400)};
+         status:own?"Blocked":($("f-status").value==="Tentative"?"Tentative":"Booked"),notes:clean($("f-notes").value,400),rentType:rtype,rent:rent};
   var next=rows.slice();
   if(editing>=0)next[editing]=r;else next.push(r);
   $("f-save").disabled=true;$("f-err").hidden=true;

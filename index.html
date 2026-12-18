@@ -43,6 +43,16 @@ button{font:inherit;cursor:pointer}
 .acts button{padding:8px 14px;font-size:14px}
 .acts button.sure{background:var(--bad);border-color:var(--bad);color:#fff}
 .upd{color:var(--mut);font-size:12px;margin-top:14px}
+.cal{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px;margin:0 0 14px}
+.mo{background:var(--card);border-radius:12px;padding:10px}
+.mo h3{font-size:15px;margin:0 0 6px;text-align:center}
+.dow,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.dow span{font-size:11px;color:var(--mut);text-align:center}
+.d{aspect-ratio:1;display:flex;align-items:center;justify-content:center;font-size:13px;border-radius:6px}
+.d.r{background:var(--rent)}.d.b{background:var(--block)}.d.t{background:var(--tent)}
+.d.today{outline:2px solid var(--acc);outline-offset:-2px;font-weight:700}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin:0 0 8px}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 [hidden]{display:none!important}
 </style>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
@@ -59,6 +69,8 @@ button{font:inherit;cursor:pointer}
 <div id="status" role="status"></div>
 
 <section id="app" hidden>
+  <div class="leg"><span><i style="background:var(--rent)"></i>Booked</span><span><i style="background:var(--tent)"></i>Tentative</span><span><i style="background:var(--block)"></i>Owner use</span><span>Check-out day is not shaded</span></div>
+  <div class="cal" id="cal" aria-label="Calendar of the current and next month"></div>
   <button type="button" class="go" id="addbtn">Add Rental</button>
   <form class="form" id="form" hidden autocomplete="off">
     <div><label for="f-type">Type</label><select id="f-type"><option value="r">Renter</option><option value="o">Owner use</option></select></div>
@@ -185,7 +197,37 @@ function rowEl(r,i){
   a.appendChild(e);a.appendChild(d);w.appendChild(a);
   return w;
 }
+function dayState(iso){
+  var s="";
+  rows.forEach(function(r){
+    if(r.checkIn<=iso&&iso<r.checkOut){
+      if(r.status==="Booked")s="r";else if(r.status==="Blocked"&&s!=="r")s="b";else if(r.status==="Tentative"&&!s)s="t";
+    }
+  });
+  return s;
+}
+function monthEl(y,m){
+  var first=new Date(y,m,1), n=new Date(y,m+1,0).getDate(), t=today();
+  var box=el("div","mo");
+  box.appendChild(el("h3",null,first.toLocaleDateString("en-US",{month:"long",year:"numeric"})));
+  var dow=el("div","dow");["S","M","T","W","T","F","S"].forEach(function(x){dow.appendChild(el("span",null,x))});
+  box.appendChild(dow);
+  var g=el("div","days"), i, d;
+  for(i=0;i<first.getDay();i++)g.appendChild(el("span"));
+  for(d=1;d<=n;d++){
+    var iso=y+"-"+pad(m+1)+"-"+pad(d), st=dayState(iso), c=el("span","d"+(st?" "+st:"")+(iso===t?" today":""),String(d));
+    if(st)c.setAttribute("aria-label",fmt(iso)+", "+(st==="r"?"booked":st==="t"?"tentative":"owner use"));
+    g.appendChild(c);
+  }
+  box.appendChild(g);
+  return box;
+}
+function renderCal(){
+  var c=$("cal"),n=new Date();c.textContent="";
+  for(var k=0;k<2;k++){var d=new Date(n.getFullYear(),n.getMonth()+k,1);c.appendChild(monthEl(d.getFullYear(),d.getMonth()))}
+}
 function paint(){
+  renderCal();
   var L=$("lists");L.textContent="";
   var t=today(), up=[], past=[];
   rows.forEach(function(r,i){(r.checkOut>=t?up:past).push([r,i])});

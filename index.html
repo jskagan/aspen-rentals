@@ -145,7 +145,7 @@ button{font:inherit;cursor:pointer}
 'use strict';
 var CLIENT_ID="199114602407-31geakspltrct7pu85vm9kofu3c9rfaq.apps.googleusercontent.com";
 var SHEET_ID="1l_eAqLzzqrfi9NrE9xHew6WNa7SzngtXkliQ7q7neyA";
-var SCOPE="https://www.googleapis.com/auth/spreadsheets";
+var SCOPE="https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email";
 var API="https://sheets.googleapis.com/v4/spreadsheets/"+SHEET_ID+"/values/";
 var MAXROW=500;
 var $=function(i){return document.getElementById(i)};
@@ -203,14 +203,18 @@ function call(method,path,body){
 }
 function fail(e){
   busy=false;
-  if(e&&e.status===401){token=null;try{sessionStorage.removeItem("aspen-token")}catch(x){}showGate("Your sign-in expired. Sign in again.");return}
+  if(e&&e.status===401){
+    token=null;try{sessionStorage.removeItem("aspen-token")}catch(x){}
+    if(remembered()&&renew()){reconnecting=true;note("Reconnecting…");return}
+    showGate("Your sign-in expired. Sign in again.");return;
+  }
   if(e&&(e.status===403||e.status===404)){note("This Google account doesn't have access to the Aspen rental schedule. Ask Jon to share it with the account you signed in with, then reload this page.");return}
   note("Couldn't reach the schedule. Check your connection and try again.");
 }
 function load(){
   note("Loading rentals…");
   return call("GET","A2:H"+MAXROW).then(function(j){
-    rows=parse(j.values);snap=JSON.stringify(rows);note("");paint();
+    rows=parse(j.values);snap=JSON.stringify(rows);loaded=true;note("");paint();
     $("upd").textContent="Updated "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
   });
 }
@@ -424,29 +428,84 @@ $("form").addEventListener("submit",function(ev){
   });
 });
 
-/* ---------- Google sign-in ---------- */
+/* ---------- Google sign-in ----------
+   Google's browser sign-in gives a token that lasts about an hour. To spare people signing in again and again, this device
+   remembers that someone signed in (localStorage, no token and no password) and asks Google for a fresh token quietly in the
+   background when the page opens and shortly before the old one runs out. That works while the person is still signed in to
+   Google in this browser. Some browsers (iPhone and iPad Safari especially) block the quiet request; then the Sign in button shows. */
+var DEVICE_KEY="aspen-device", silent=false, reconnecting=false, loaded=false, tokenExp=0, renewTimer=null;
+function gLoaded(){return !!(window.google&&google.accounts&&google.accounts.oauth2)}
+function remembered(){try{return !!localStorage.getItem(DEVICE_KEY)}catch(e){return false}}
+function deviceEmail(){try{return (JSON.parse(localStorage.getItem(DEVICE_KEY)||"null")||{}).email||""}catch(e){return ""}}
 function showGate(msg){$("gate").hidden=false;$("app").hidden=true;$("signout").hidden=true;note(msg||"")}
 function showApp(){$("gate").hidden=true;$("app").hidden=false;$("signout").hidden=false;load().catch(fail)}
+function gaveUp(){
+  reconnecting=false;
+  if(!$("app").hidden){token=null;loaded=false;showGate("Your sign-in expired. Sign in again.")}
+  else note("");
+}
+function client(){
+  if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:gotToken,
+    error_callback:function(){if(silent){silent=false;gaveUp()}else note("Sign-in was closed before it finished. Try again.")}});
+  return tokenClient;
+}
+function renew(){
+  if(!gLoaded()||silent)return false;
+  silent=true;
+  try{var o={prompt:""},h=deviceEmail();if(h)o.hint=h;client().requestAccessToken(o);return true}
+  catch(e){silent=false;return false}
+}
+function scheduleRenew(){
+  clearTimeout(renewTimer);
+  if(remembered())renewTimer=setTimeout(renew,Math.max(tokenExp-Date.now()-180000,15000));
+}
+function remember(interactive){
+  var had=deviceEmail();
+  try{localStorage.setItem(DEVICE_KEY,JSON.stringify({email:had}))}catch(e){}
+  if(interactive||!had){
+    fetch("https://www.googleapis.com/oauth2/v3/userinfo",{headers:{"Authorization":"Bearer "+token}})
+      .then(function(r){return r.ok?r.json():null})
+      .then(function(j){if(j&&j.email){try{localStorage.setItem(DEVICE_KEY,JSON.stringify({email:j.email}))}catch(e){}}})
+      .catch(function(){});
+  }
+  scheduleRenew();
+}
 function gotToken(resp){
-  if(!resp||resp.error||!resp.access_token){note("Sign-in didn't finish. Try again.");return}
+  var was=silent;silent=false;
+  if(!resp||resp.error||!resp.access_token){if(was)gaveUp();else note("Sign-in didn't finish. Try again.");return}
   token=resp.access_token;
-  try{sessionStorage.setItem("aspen-token",JSON.stringify({t:token,exp:Date.now()+((+resp.expires_in||3600)-120)*1000}))}catch(e){}
-  showApp();
+  tokenExp=Date.now()+(+resp.expires_in||3600)*1000;
+  try{sessionStorage.setItem("aspen-token",JSON.stringify({t:token,exp:tokenExp-120000}))}catch(e){}
+  remember(!was);
+  if($("app").hidden){showApp();return}
+  if(!loaded){load().catch(fail);return}
+  if(reconnecting){reconnecting=false;note("Reconnected. Please try that again.")}
 }
 $("signin").onclick=function(){
-  if(!window.google||!google.accounts||!google.accounts.oauth2){note("Google sign-in is still loading. Try again in a few seconds.");return}
-  if(!tokenClient)tokenClient=google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:SCOPE,callback:gotToken,
-    error_callback:function(){note("Sign-in was closed before it finished. Try again.")}});
-  note("");tokenClient.requestAccessToken();
+  if(!gLoaded()){note("Google sign-in is still loading. Try again in a few seconds.");return}
+  silent=false;note("");client().requestAccessToken();
 };
 $("signout").onclick=function(){
   try{sessionStorage.removeItem("aspen-token")}catch(e){}
+  try{localStorage.removeItem(DEVICE_KEY)}catch(e){}
+  clearTimeout(renewTimer);
   try{if(token&&window.google)google.accounts.oauth2.revoke(token,function(){})}catch(e){}
-  token=null;rows=[];$("lists").textContent="";closeForm();showGate("You are signed out.");
+  token=null;loaded=false;rows=[];$("lists").textContent="";closeForm();showGate("You are signed out.");
 };
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible"&&token&&remembered()&&Date.now()>tokenExp-60000)renew();
+});
 try{
   var saved=JSON.parse(sessionStorage.getItem("aspen-token")||"null");
-  if(saved&&saved.t&&saved.exp>Date.now()){token=saved.t;showApp()}
+  if(saved&&saved.t&&saved.exp>Date.now()){token=saved.t;tokenExp=saved.exp+120000;showApp();scheduleRenew()}
+  else if(remembered()){
+    note("Signing you in…");
+    var tries=0,iv=setInterval(function(){
+      if(gLoaded()){clearInterval(iv);if(!renew())note("")}
+      else if(++tries>50){clearInterval(iv);note("")}
+    },100);
+    setTimeout(function(){if(!$("gate").hidden&&!token)note("")},10000);
+  }
 }catch(e){}
 })();
 </script>
